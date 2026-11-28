@@ -32,6 +32,11 @@ ML-DSA-65 successfully integrated with:
 - AES-256-GCM
 - ML-KEM-768
 
+Shared library:
+`/tmp/libquantumvault_crypto.so`
+
+All 8 expected API symbols verified using nm.
+
 ## Signature Integrity Testing
 
 Additional ML-DSA-65 signature integrity tests:
@@ -53,7 +58,21 @@ Result:
 - Modified signatures were rejected.
 - No test failures reported.
 
-Shared library:
-`/tmp/libquantumvault_crypto.so`
+## Wrong Public Key Verification Testing
 
-All 8 expected API symbols verified using nm.
+Additional ML-DSA-65 verification test:
+
+- Generated a second independent ML-DSA-65 keypair.
+- Verified the original signature using the unrelated public key.
+- Confirmed that verification with the wrong public key fails.
+
+### Test Results
+
+- Second keypair generation: PASS
+- Wrong public key rejection: PASS
+- Modified message rejection: PASS
+- Modified signature rejection: PASS
+
+Result:
+All wrong-key verification tests passed.
+No test failures reported.
