@@ -88,3 +88,36 @@ This section defines the secure storage and access-control design.Encrypted pers
 
 ### Implementation Note
 The current secure storage module provides encryption and decryption functionality. Production deployment still requires secure encryption-key management, unique nonce generation, persistent storage integration, and authorization enforcement.
+
+
+## Secure Key Storage and Retrieval
+
+### Secret Key Storage
+- Secret keys are encrypted using XChaCha20-Poly1305.
+- A fresh 24-byte nonce is generated using the operating system random number generator.
+- Encrypted key data and nonce are stored in a file.
+- File permissions are restricted to owner read and write (600).
+
+### Secret Key Retrieval
+- The encrypted key file is read from storage.
+- The nonce is extracted from the stored data.
+- The secret key is decrypted using the encryption key.
+- Invalid keys or modified ciphertext result in decryption failure.
+
+### Access Control
+- Only the authorized application or process should access the encryption key.
+- Secret-key files must have restricted file permissions.
+- Encryption keys must never be stored alongside encrypted secret keys in plaintext.
+
+### Key Lifecycle
+1. Generate the cryptographic key pair.
+2. Encrypt the secret key before storage.
+3. Store the nonce and encrypted secret key.
+4. Retrieve and decrypt the secret key when authorized.
+5. Clear secret-key data from memory after use.
+6. Rotate or revoke keys when required.
+
+### Implementation Limitations
+- Secure master-key generation and management require further integration.
+- Persistent storage and access authorization need production-level hardening.
+- Integration with actual ML-DSA-65 key generation is still required.

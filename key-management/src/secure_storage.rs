@@ -1,7 +1,12 @@
+
 use chacha20poly1305::{
     aead::{Aead, KeyInit},
     XChaCha20Poly1305, XNonce,
 };
+use rand::{rngs::OsRng, RngCore};
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use zeroize::Zeroize;
 
 #[derive(Debug, PartialEq)]
@@ -19,7 +24,8 @@ pub fn encrypt_secret_key(
     let cipher = XChaCha20Poly1305::new_from_slice(encryption_key)
         .map_err(|_| SecureStorageError::InvalidKey)?;
 
-    cipher.encrypt(XNonce::from_slice(nonce), secret)
+    cipher
+        .encrypt(XNonce::from_slice(nonce), secret)
         .map_err(|_| SecureStorageError::EncryptionFailed)
 }
 
@@ -31,12 +37,72 @@ pub fn decrypt_secret_key(
     let cipher = XChaCha20Poly1305::new_from_slice(encryption_key)
         .map_err(|_| SecureStorageError::InvalidKey)?;
 
-    cipher.decrypt(XNonce::from_slice(nonce), encrypted)
+    cipher
+        .decrypt(XNonce::from_slice(nonce), encrypted)
         .map_err(|_| SecureStorageError::DecryptionFailed)
 }
 
 pub fn clear_secret_key(secret: &mut Vec<u8>) {
     secret.zeroize();
+}
+
+pub fn save_encrypted_key(
+    path: &str,
+    secret: &[u8],
+    encryption_key: &[u8],
+    nonce: &[u8; 24],
+) -> Result<(), SecureStorageError> {
+    let encrypted = encrypt_secret_key(secret, encryption_key, nonce)?;
+
+    let mut data = nonce.to_vec();
+    data.extend_from_slice(&encrypted);
+
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|_| SecureStorageError::EncryptionFailed)?;
+
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(|_| SecureStorageError::EncryptionFailed)?;
+
+    file.write_all(&data)
+        .map_err(|_| SecureStorageError::EncryptionFailed)?;
+
+    Ok(())
+}
+
+pub fn load_encrypted_key(
+    path: &str,
+    encryption_key: &[u8],
+) -> Result<Vec<u8>, SecureStorageError> {
+    let data = fs::read(path)
+        .map_err(|_| SecureStorageError::DecryptionFailed)?;
+
+    if data.len() < 24 {
+        return Err(SecureStorageError::DecryptionFailed);
+    }
+
+    let (nonce_bytes, encrypted) = data.split_at(24);
+
+    let nonce: &[u8; 24] = nonce_bytes
+        .try_into()
+        .map_err(|_| SecureStorageError::DecryptionFailed)?;
+
+    decrypt_secret_key(encrypted, encryption_key, nonce)
+}
+
+pub fn save_key_with_random_nonce(
+    path: &str,
+    secret: &[u8],
+    encryption_key: &[u8],
+) -> Result<(), SecureStorageError> {
+    let mut nonce = [0u8; 24];
+    OsRng.fill_bytes(&mut nonce);
+
+    save_encrypted_key(path, secret, encryption_key, &nonce)
 }
 
 #[cfg(test)]
@@ -52,8 +118,10 @@ mod tests {
         let encrypted = encrypt_secret_key(secret, &key, &nonce).unwrap();
         assert_ne!(encrypted, secret);
 
-        let decrypted = decrypt_secret_key(&encrypted, &key, &nonce).unwrap();
-        assert_eq!(decrypted, secret);
+        let decrypted =
+            decrypt_secret_key(&encrypted, &key, &nonce).unwrap();
+
+        assert_eq!(decrypted.as_slice(), secret);
     }
 
     #[test]
@@ -62,7 +130,8 @@ mod tests {
         let wrong_key = [8u8; 32];
         let nonce = [1u8; 24];
 
-        let encrypted = encrypt_secret_key(b"secret", &key, &nonce).unwrap();
+        let encrypted =
+            encrypt_secret_key(b"secret", &key, &nonce).unwrap();
 
         assert_eq!(
             decrypt_secret_key(&encrypted, &wrong_key, &nonce),
@@ -74,7 +143,9 @@ mod tests {
     fn test_tampered_data_rejected() {
         let key = [7u8; 32];
         let nonce = [1u8; 24];
-        let mut encrypted = encrypt_secret_key(b"secret", &key, &nonce).unwrap();
+
+        let mut encrypted =
+            encrypt_secret_key(b"secret", &key, &nonce).unwrap();
 
         encrypted[0] ^= 1;
 
@@ -83,4 +154,38 @@ mod tests {
             Err(SecureStorageError::DecryptionFailed)
         );
     }
+
+    #[test]
+    fn test_file_storage_and_retrieval() {
+        let key = [7u8; 32];
+        let secret = b"sample-secret-key";
+        let path = std::env::temp_dir()
+            .join(format!("quantumvault_test_{}.bin", std::process::id()));
+
+        let path_string = path.to_string_lossy().to_string();
+
+        save_key_with_random_nonce(&path_string, secret, &key).unwrap();
+
+        let retrieved = load_encrypted_key(&path_string, &key).unwrap();
+
+        assert_eq!(retrieved.as_slice(), secret);
+
+        let metadata = fs::metadata(&path).unwrap();
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn test_missing_file_rejected() {
+        let key = [7u8; 32];
+
+        let result = load_encrypted_key(
+            "/tmp/quantumvault_missing_test_file.bin",
+            &key,
+        );
+
+        assert_eq!(result, Err(SecureStorageError::DecryptionFailed));
+    }
 }
+
