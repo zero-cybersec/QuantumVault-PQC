@@ -76,3 +76,22 @@ Additional ML-DSA-65 verification test:
 Result:
 All wrong-key verification tests passed.
 No test failures reported.
+
+## Wrong Secret Key Testing
+
+Additional ML-DSA-65 signing and verification tests:
+
+- Generated an independent ML-DSA-65 keypair.
+- Generated a signature using the second secret key.
+- Confirmed that the signature fails with the original public key.
+- Confirmed that the signature succeeds with its matching public key.
+
+### Test Results
+
+- Wrong secret key signature generation: PASS
+- Original public key rejection: PASS
+- Matching public key verification: PASS
+
+Result:
+All wrong-secret-key validation tests passed.
+No test failures reported.

@@ -10,6 +10,7 @@ int main(void)
     uint8_t signature[QV_MLDSA65_SIGNATURE_SIZE];
     uint8_t wrong_public_key[QV_MLDSA65_PUBLIC_KEY_SIZE];
     uint8_t wrong_secret_key[QV_MLDSA65_SECRET_KEY_SIZE];
+    uint8_t wrong_signature[QV_MLDSA65_SIGNATURE_SIZE];
 
     const uint8_t message[] = "QuantumVault Day 12 API test";
     uint8_t modified_message[sizeof(message)];
@@ -77,6 +78,39 @@ if (qv_mldsa65_verify(
 }
 
 printf("PASS: Wrong public key rejected\n");
+
+/* Sign using the unrelated secret key */
+if (qv_mldsa65_sign(
+        message, sizeof(message) - 1,
+        wrong_secret_key, sizeof(wrong_secret_key),
+        wrong_signature, sizeof(wrong_signature)) != 0) {
+    printf("FAIL: Wrong-key signature generation\n");
+    return 1;
+}
+
+printf("PASS: Wrong secret key signature generated\n");
+
+/* Wrong-key signature must fail with original public key */
+if (qv_mldsa65_verify(
+        message, sizeof(message) - 1,
+        wrong_signature, sizeof(wrong_signature),
+        public_key, sizeof(public_key)) == 0) {
+    printf("FAIL: Wrong secret key signature accepted by original public key\n");
+    return 1;
+}
+
+printf("PASS: Wrong secret key signature rejected by original public key\n");
+
+/* It should verify with its matching public key */
+if (qv_mldsa65_verify(
+        message, sizeof(message) - 1,
+        wrong_signature, sizeof(wrong_signature),
+        wrong_public_key, sizeof(wrong_public_key)) != 0) {
+    printf("FAIL: Wrong-key signature failed with matching public key\n");
+    return 1;
+}
+
+printf("PASS: Wrong-key signature verified with matching public key\n");
     
         /* Test corrupted signature rejection */
     signature[0] ^= 0x01;
@@ -92,6 +126,7 @@ printf("PASS: Wrong public key rejected\n");
     printf("PASS: Modified signature rejected\n");
 
     OQS_MEM_cleanse(secret_key, sizeof(secret_key));
+    OQS_MEM_cleanse(wrong_secret_key, sizeof(wrong_secret_key));
 
     printf("\nALL ML-DSA API TESTS PASSED\n");
     return 0;
