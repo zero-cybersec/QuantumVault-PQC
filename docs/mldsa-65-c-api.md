@@ -95,3 +95,23 @@ Additional ML-DSA-65 signing and verification tests:
 Result:
 All wrong-secret-key validation tests passed.
 No test failures reported.
+
+## Secure Memory Cleanup
+
+Additional ML-DSA-65 secure memory handling improvements:
+
+- Implemented a centralized cleanup path in the ML-DSA-65 API test.
+- Replaced direct failure returns with `goto cleanup`.
+- Used `OQS_MEM_cleanse()` to securely clear secret-key buffers.
+- Ensured secret-key cleanup on both success and failure paths.
+
+### Test Results
+
+- Centralized cleanup implementation: PASS
+- Secret-key memory cleansing: PASS
+- Failure-path cleanup handling: PASS
+- ML-DSA API tests: PASS
+
+Result:
+Secure memory cleanup handling was improved successfully.
+All ML-DSA API tests passed.

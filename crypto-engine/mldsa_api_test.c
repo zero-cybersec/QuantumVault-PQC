@@ -5,6 +5,8 @@
 
 int main(void)
 {
+    int exit_code = 1;
+
     uint8_t public_key[QV_MLDSA65_PUBLIC_KEY_SIZE];
     uint8_t secret_key[QV_MLDSA65_SECRET_KEY_SIZE];
     uint8_t signature[QV_MLDSA65_SIGNATURE_SIZE];
@@ -21,7 +23,7 @@ int main(void)
         public_key, sizeof(public_key),
         secret_key, sizeof(secret_key)) != 0) {
         printf("FAIL: Keypair generation\n");
-        return 1;
+        goto cleanup;
     }
 
     printf("PASS: ML-DSA-65 API keypair generation\n");
@@ -31,7 +33,7 @@ int main(void)
         secret_key, sizeof(secret_key),
         signature, sizeof(signature)) != 0) {
         printf("FAIL: Signature generation\n");
-        return 1;
+        goto cleanup;
     }
 
     printf("PASS: ML-DSA-65 API signature generation\n");
@@ -41,7 +43,7 @@ int main(void)
         signature, sizeof(signature),
         public_key, sizeof(public_key)) != 0) {
         printf("FAIL: Signature verification\n");
-        return 1;
+        goto cleanup;
     }
 
     printf("PASS: Valid signature verification\n");
@@ -53,17 +55,17 @@ int main(void)
         signature, sizeof(signature),
         public_key, sizeof(public_key)) == 0) {
         printf("FAIL: Modified message accepted\n");
-        return 1;
+        goto cleanup;
     }
 
     printf("PASS: Modified message rejected\n");
-    
+
     /* Generate an unrelated keypair */
 if (qv_mldsa65_keypair(
         wrong_public_key, sizeof(wrong_public_key),
         wrong_secret_key, sizeof(wrong_secret_key)) != 0) {
     printf("FAIL: Second keypair generation\n");
-    return 1;
+    goto cleanup;
 }
 
 printf("PASS: Second keypair generated\n");
@@ -74,7 +76,7 @@ if (qv_mldsa65_verify(
         signature, sizeof(signature),
         wrong_public_key, sizeof(wrong_public_key)) == 0) {
     printf("FAIL: Wrong public key accepted\n");
-    return 1;
+    goto cleanup;
 }
 
 printf("PASS: Wrong public key rejected\n");
@@ -85,7 +87,7 @@ if (qv_mldsa65_sign(
         wrong_secret_key, sizeof(wrong_secret_key),
         wrong_signature, sizeof(wrong_signature)) != 0) {
     printf("FAIL: Wrong-key signature generation\n");
-    return 1;
+    goto cleanup;
 }
 
 printf("PASS: Wrong secret key signature generated\n");
@@ -96,7 +98,7 @@ if (qv_mldsa65_verify(
         wrong_signature, sizeof(wrong_signature),
         public_key, sizeof(public_key)) == 0) {
     printf("FAIL: Wrong secret key signature accepted by original public key\n");
-    return 1;
+    goto cleanup;
 }
 
 printf("PASS: Wrong secret key signature rejected by original public key\n");
@@ -107,11 +109,11 @@ if (qv_mldsa65_verify(
         wrong_signature, sizeof(wrong_signature),
         wrong_public_key, sizeof(wrong_public_key)) != 0) {
     printf("FAIL: Wrong-key signature failed with matching public key\n");
-    return 1;
+    goto cleanup;
 }
 
 printf("PASS: Wrong-key signature verified with matching public key\n");
-    
+
         /* Test corrupted signature rejection */
     signature[0] ^= 0x01;
 
@@ -120,14 +122,17 @@ printf("PASS: Wrong-key signature verified with matching public key\n");
             signature, sizeof(signature),
             public_key, sizeof(public_key)) == 0) {
         printf("FAIL: Modified signature accepted\n");
-        return 1;
+        goto cleanup;
     }
 
     printf("PASS: Modified signature rejected\n");
 
-    OQS_MEM_cleanse(secret_key, sizeof(secret_key));
-    OQS_MEM_cleanse(wrong_secret_key, sizeof(wrong_secret_key));
+   printf("\nALL ML-DSA API TESTS PASSED\n");
+   exit_code = 0;
 
-    printf("\nALL ML-DSA API TESTS PASSED\n");
-    return 0;
-}
+   cleanup:
+        OQS_MEM_cleanse(secret_key, sizeof(secret_key));
+        OQS_MEM_cleanse(wrong_secret_key, sizeof(wrong_secret_key));
+
+        return exit_code;
+   }
