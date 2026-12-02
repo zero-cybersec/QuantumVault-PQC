@@ -14,6 +14,7 @@ pub enum SecureStorageError {
     InvalidKey,
     EncryptionFailed,
     DecryptionFailed,
+    StorageFailed,
 }
 
 pub fn encrypt_secret_key(
@@ -106,6 +107,12 @@ pub fn save_key_with_random_nonce(
 }
 
 #[cfg(test)]
+pub fn delete_encrypted_key(
+    path: &str,
+) -> Result<(), SecureStorageError> {
+    fs::remove_file(path)
+        .map_err(|_| SecureStorageError::StorageFailed)
+}
 mod tests {
     use super::*;
 
@@ -186,6 +193,24 @@ mod tests {
         );
 
         assert_eq!(result, Err(SecureStorageError::DecryptionFailed));
+    }
+    #[test]
+    fn test_encrypted_key_deletion() {
+        let key = [7u8; 32];
+        let secret = b"sample-secret-key";
+
+        let path = std::env::temp_dir()
+            .join(format!("quantumvault_delete_test_{}.bin", std::process::id()));
+
+        let path_string = path.to_string_lossy().to_string();
+
+        save_key_with_random_nonce(&path_string, secret, &key).unwrap();
+
+        assert!(path.exists());
+
+        delete_encrypted_key(&path_string).unwrap();
+
+        assert!(!path.exists());
     }
 }
 

@@ -121,3 +121,13 @@ The current secure storage module provides encryption and decryption functionali
 - Secure master-key generation and management require further integration.
 - Persistent storage and access authorization need production-level hardening.
 - Integration with actual ML-DSA-65 key generation is still required.
+
+## Secure Key Deletion and Lifecycle
+
+- Secret keys are encrypted before being stored on disk.
+- Keys are decrypted only when required for authorized operations.
+- The `clear_secret_key` function uses zeroization to clear an in-memory secret-key buffer.
+- The `delete_encrypted_key` function removes the encrypted key file from storage.
+- Applications should restrict access to stored keys and protect the encryption key separately.
+
+**Note:** File deletion removes the file reference from the filesystem. It does not guarantee physical erasure of all underlying storage data.
