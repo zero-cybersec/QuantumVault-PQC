@@ -115,3 +115,20 @@ Additional ML-DSA-65 secure memory handling improvements:
 Result:
 Secure memory cleanup handling was improved successfully.
 All ML-DSA API tests passed.
+
+## Secure Memory Protection
+
+- Added `mlock()` to lock both ML-DSA-65 secret-key buffers in memory.
+- Added lock-state tracking for safe cleanup.
+- Used `OQS_MEM_cleanse()` and `explicit_bzero()` to clear secret-key buffers.
+- Added `munlock()` to release successfully locked memory.
+- Ensured cleanup runs on both success and failure paths.
+
+### Test Results
+
+- `mlock()` / `munlock()` support: PASS
+- `explicit_bzero()` support: PASS
+- Both secret-key buffers locked: PASS
+- ML-DSA API regression tests: PASS
+
+Result: ML-DSA-65 secure memory protection improvements completed successfully.
