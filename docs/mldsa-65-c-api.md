@@ -132,3 +132,15 @@ All ML-DSA API tests passed.
 - ML-DSA API regression tests: PASS
 
 Result: ML-DSA-65 secure memory protection improvements completed successfully.
+
+## Crypto Regression Testing
+
+- ML-DSA-65 functional and invalid-input tests: PASS
+- ML-KEM-768 keypair, encapsulation and decapsulation: PASS
+- AES-256-GCM encryption and decryption: PASS
+- HKDF-SHA256 key derivation: PASS
+- Modified ciphertext and authentication tag rejection: PASS
+- Combined crypto shared library built successfully.
+- All 8 expected AES-GCM, ML-KEM and ML-DSA API symbols exported.
+
+Result: All executed crypto regression tests passed.
