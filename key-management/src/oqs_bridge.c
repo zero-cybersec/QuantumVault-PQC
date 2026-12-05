@@ -11,7 +11,12 @@ int qv_mlkem768_keypair(uint8_t *public_key, uint8_t *secret_key) {
 
     OQS_STATUS status = OQS_KEM_keypair(kem, public_key, secret_key);
 
+    if (status != OQS_SUCCESS) {
+        OQS_MEM_cleanse(secret_key, kem->length_secret_key);
+    }
+
     OQS_KEM_free(kem);
+
     return status == OQS_SUCCESS ? 0 : -1;
 }
 

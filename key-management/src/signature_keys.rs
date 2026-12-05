@@ -5,7 +5,7 @@ use std::collections::HashMap;
 pub struct SignatureKeyPair {
     pub key_id: String,
     pub public_key: Vec<u8>,
-    private_key: Vec<u8>,
+    pub private_key: zeroize::Zeroizing<Vec<u8>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -49,7 +49,7 @@ impl SignatureKeyStore {
         let pair = SignatureKeyPair {
             key_id: key_id.clone(),
             public_key,
-            private_key,
+            private_key: private_key.into(),
         };
 
         self.keys.insert(key_id, pair);
