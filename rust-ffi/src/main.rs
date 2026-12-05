@@ -83,4 +83,11 @@ fn main() {
     println!("PASS: Modified authentication tag rejected");
 
     println!("\nALL RUST FFI TESTS PASSED");
+    let mountpoint = "/tmp/quantumvault-mount";
+    std::fs::create_dir_all(mountpoint).expect("Failed to create mountpoint");
+
+    println!("Mounting QuantumVault FUSE at {}", mountpoint);
+    fuser::mount2(vault_fs::VaultFS::new(), mountpoint, &[])
+        .expect("FUSE mount failed");
 }
+mod vault_fs;
