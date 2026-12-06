@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# QuantumVault final project demonstration.
+# Walks through the full CLI workflow with narration and checks every exit code.
+#
+#   Usage:  bash scripts/final_demo.sh            # run straight through
+#           PAUSE=1 bash scripts/final_demo.sh    # wait for Enter between sections (live demo)
+#
+# Needs: Python 3.9+, `pip install -e .` (or PYTHONPATH pointing at the repo root).
+# Creates a throwaway vault in a temp directory and deletes it at the end.
+set -u
+BASE="$(mktemp -d)"; V="$BASE/vault"; W="$BASE/work"; mkdir -p "$W"
+qv() { python -m quantumvault.cli --vault-dir "$V" "$@"; }
+PASS=0; FAIL=0
+B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; C=$'\e[36m'; N=$'\e[0m'
+[ -t 1 ] || { B=; G=; R=; C=; N=; }
+san() { sed "s#$V#\$VAULT#g; s#$W#\$WORK#g"; }
+section() { echo; echo "${B}${C}━━━ $* ━━━${N}"; [ "${PAUSE:-0}" = 1 ] && read -r -p "(press Enter) " _ </dev/tty; true; }
+say() { echo "${C}» $*${N}"; }
+run() {  # run <expected_rc> <description> -- cmd...
+  local exp="$1" desc="$2"; shift 3
+  echo "${B}\$ $*${N}" | san
+  out="$("$@" 2>&1)"; rc=$?
+  echo "$out" | san | head -n 14
+  if [ "$rc" = "$exp" ]; then echo "${G}✔ $desc (exit $rc)${N}"; PASS=$((PASS+1));
+  else echo "${R}✘ $desc (exit $rc, expected $exp)${N}"; FAIL=$((FAIL+1)); fi
+  echo
+}
+check() { if eval "$2"; then echo "${G}✔ $1${N}"; PASS=$((PASS+1)); else echo "${R}✘ $1${N}"; FAIL=$((FAIL+1)); fi; echo; }
+M=fs/demo/
+
+section "0. About this build"
+run 0 "version and engine info" -- qv --version
+say "Note: file encryption uses real AES-256-GCM + HKDF-SHA256. ML-KEM / ML-DSA are deterministic simulations. Demo data only."
+
+section "1. Vault initialization"
+run 3 "status before init reports 'not initialized'" -- qv status
+run 0 "initialize vault (5 shares, threshold 3, ML-KEM-768)" -- qv init --shares 5 --threshold 3 --algorithm ml-kem-768
+check "vault dir is 0700 and master key is 0600 / 32 bytes" '[ "$(stat -c %a "$V")" = 700 ] && [ "$(stat -c %a "$V/keys/master.key")" = 600 ] && [ "$(stat -c %s "$V/keys/master.key")" = 32 ]'
+run 0 "vault status" -- qv status
+
+section "2. Identities and keys"
+run 0 "create user identity" -- qv identity create alice-dev --type user --role developer
+run 0 "create service identity" -- qv identity create ci-runner --type service --role deployer
+run 0 "list identities" -- qv identity list
+run 0 "generate ML-KEM-768 key" -- qv key generate app-kem -a ml-kem-768
+run 0 "generate ML-DSA-65 signing key" -- qv key generate app-signer -a ml-dsa-65
+run 0 "keyring listing (no private material shown)" -- qv key list
+run 0 "export public signing key" -- qv key export-public app-signer -a ml-dsa-65 -o "$W/app-signer.pub.pem"
+
+section "3. Signing and verification"
+echo "release v1.0.0 checksum 9f2c" > "$W/release.txt"
+run 0 "sign a release file (detached signature)" -- qv sign -k app-signer -f "$W/release.txt" -o "$W/release.txt.sig"
+run 0 "verify with vault key (auto-finds release.txt.sig)" -- qv verify -k app-signer -f "$W/release.txt"
+run 0 "verify with exported public key" -- qv verify -p "$W/app-signer.pub.pem" -f "$W/release.txt" --signature-file "$W/release.txt.sig"
+echo "release v1.0.0 checksum 0000" > "$W/release.txt"
+run 6 "tampered file fails verification" -- qv verify -k app-signer -f "$W/release.txt" --signature-file "$W/release.txt.sig"
+
+section "4. Secrets"
+run 0 "store a secret" -- qv secret put app/db/password --value 'demo-only-s3cret'
+run 0 "list secrets" -- qv secret list
+run 0 "read it back" -- qv secret get app/db/password
+check "plaintext secret not stored on disk" '! grep -rqa "demo-only-s3cret" "$V"'
+
+section "5. File encryption"
+printf 'Quarterly roadmap: CONFIDENTIAL-7731\n' > "$W/roadmap.txt"
+run 0 "encrypt a file" -- qv encrypt "$W/roadmap.txt"
+check "ciphertext has no plaintext and is 0600" '! grep -qa CONFIDENTIAL-7731 "$W/roadmap.txt.qve" && [ "$(stat -c %a "$W/roadmap.txt.qve")" = 600 ]'
+run 0 "decrypt to a new file" -- qv decrypt "$W/roadmap.txt.qve" -o "$W/roadmap.out.txt"
+check "round-trip is byte-identical" 'cmp -s "$W/roadmap.txt" "$W/roadmap.out.txt"'
+
+section "6. Mount an encrypted filesystem"
+run 0 "mount fuse-vfs volume with 1M quota" -- qv mount enable $M --type fuse-vfs --quota 1M
+run 0 "mount table" -- qv mount list
+run 0 "write encrypted file" -- qv fs write $M docs/roadmap.txt -i "$W/roadmap.txt"
+run 0 "write from stdin" -- sh -c "echo 'piped note' | python -m quantumvault.cli --vault-dir '$V' fs write $M notes/piped.txt -i -"
+run 0 "list files" -- qv fs ls $M
+run 0 "read file" -- qv fs read $M docs/roadmap.txt
+check "no plaintext or file names in backing store" '! grep -rqa CONFIDENTIAL-7731 "$V/data/fs" && ! grep -rqa roadmap.txt "$V/data/fs"'
+run 0 "integrity check of every file" -- qv fs verify $M
+run 0 "kernel FUSE prerequisites on this host" -- qv fs backend
+
+section "7. Seal, rotate, tamper"
+run 0 "seal vault" -- qv seal
+run 3 "reads refused while sealed" -- qv fs read $M docs/roadmap.txt
+run 3 "decrypt refused while sealed" -- qv decrypt "$W/roadmap.txt.qve" -o "$W/x"
+run 0 "unseal vault" -- qv unseal
+KEK=$(qv -f json mount list | python -c "import json,sys;print([m for m in json.load(sys.stdin)['mounts'] if m['path']=='$M'][0]['kek_id'])")
+run 0 "rotate the mount's key-encryption key" -- qv key rotate --key-id "$KEK"
+run 0 "data still readable after rotation" -- qv fs read $M docs/roadmap.txt
+OBJ=$(ls "$V"/data/fs/*/objects/*.qvf | head -1); cp "$OBJ" "$W/obj.bak"
+python -c "import sys;p=sys.argv[1];b=bytearray(open(p,'rb').read());b[30]^=1;open(p,'wb').write(b)" "$OBJ"
+run 6 "flipped ciphertext bit detected" -- qv fs verify $M
+cp "$W/obj.bak" "$OBJ"
+
+section "8. Error handling"
+run 2 "unknown command" -- qv frobnicate
+run 2 "missing required argument" -- qv identity create
+run 2 "duplicate identity" -- qv identity create alice-dev --type user
+run 4 "unknown identity" -- qv identity get ghost
+run 7 "unsupported algorithm" -- qv key generate weak -a rsa-2048
+run 2 "path traversal blocked" -- qv fs write $M ../../etc/passwd --value x
+run 1 "quota enforced" -- sh -c "head -c 1200000 /dev/urandom | python -m quantumvault.cli --vault-dir '$V' fs write $M big.bin -i -"
+run 4 "structured JSON error" -- qv -f json fs read $M missing.txt
+
+section "9. Unmount and remount"
+run 0 "unmount (encrypted data kept)" -- qv unmount $M
+run 4 "files unavailable while unmounted" -- qv fs read $M docs/roadmap.txt
+run 0 "remount" -- qv mount enable $M --type fuse-vfs
+run 0 "data intact after remount" -- qv fs read $M docs/roadmap.txt
+run 0 "unmount with --purge (crypto-shred)" -- qv unmount $M --purge
+check "mount key destroyed and data removed" '! qv -f json key list | grep -q "$KEK" && [ -z "$(ls -A "$V/data/fs")" ]'
+
+echo "${B}══════════════════════════════════════════${N}"
+echo "${B}DEMO RESULT: $PASS passed, $FAIL failed${N}"
+rm -rf "$BASE"
+[ "$FAIL" = 0 ]
