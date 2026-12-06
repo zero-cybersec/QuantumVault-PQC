@@ -78,3 +78,4 @@ The project includes encrypted secret-key storage, restricted file permissions, 
 Further work is required to verify memory locking, shared-secret handling, and cleanup across all error paths.
 
 This review records the current implementation findings and the remaining security recommendations.
+
