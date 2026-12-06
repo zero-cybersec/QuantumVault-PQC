@@ -1,0 +1,357 @@
+━━━ 0. About this build ━━━
+$ qv --version
+QuantumVault CLI (qv) v0.1.0-alpha (commit 8f3b21a)
+Cryptographic Engine: hybrid-kyber768-x25519 / ML-DSA-65 (Dilithium3)
+✔ version and engine info (exit 0)
+
+» Note: file encryption uses real AES-256-GCM + HKDF-SHA256. ML-KEM / ML-DSA are deterministic simulations. Demo data only.
+
+━━━ 1. Vault initialization ━━━
+$ qv status
+Error [QV_EXIT_VAULT_LOCKED]: No vault found at '$VAULT'.
+Hint: Run 'qv init' (or pass --vault-dir / set QV_VAULT_DIR to an initialized vault).
+✔ status before init reports 'not initialized' (exit 3)
+
+$ qv init --shares 5 --threshold 3 --algorithm ml-kem-768
+Vault initialized successfully.
+Vault ID: qv-vault-2125cd2836
+Vault Directory: $VAULT
+PQC Suite: ml-kem-768
+Storage Backend: local-encrypted
+Root Fingerprint: SHA256:97bb8e46c04a2eb5d42a451ad7b7e952c2187b63ee79588530da7cd0ae2aa03e
+Threshold: 3 of 5 shards required for recovery.
+Generated 5 recovery shard labels (placeholder; Shamir sharing not implemented).
+✔ initialize vault (5 shares, threshold 3, ML-KEM-768) (exit 0)
+
+✔ vault dir is 0700 and master key is 0600 / 32 bytes
+
+$ qv status
+QuantumVault Status: HEALTHY
+Sealed: False (Unlocked)
+Vault ID: qv-vault-2125cd2836
+Vault Directory: $VAULT
+Version: 0.1.0-alpha
+PQC Suite: ml-kem-768
+Identities: 0  Mounts: 2  Keys: 1
+Crypto Backend: simulation (NOT production cryptography)
+✔ vault status (exit 0)
+
+
+━━━ 2. Identities and keys ━━━
+$ qv identity create alice-dev --type user --role developer
+Identity 'alice-dev' created successfully with ID 'id-use-9577' (Type: user, Auth: ml-dsa-65).
+============================================================
+  Identity ID:     id-use-9577
+  Name:            alice-dev
+  Type:            user
+  Status:          ACTIVE
+  Auth Method:     ml-dsa-65
+  PQC Fingerprint: SHA256:b0bad44c2f81109b76c0d2682817cb4d
+  Assigned Roles:  developer
+  Created At:      2026-12-06T18:33:55Z
+  Metadata:
+    - provisioned_by: qv-cli
+✔ create user identity (exit 0)
+
+$ qv identity create ci-runner --type service --role deployer
+Identity 'ci-runner' created successfully with ID 'id-ser-8792' (Type: service, Auth: ml-dsa-65).
+============================================================
+  Identity ID:     id-ser-8792
+  Name:            ci-runner
+  Type:            service
+  Status:          ACTIVE
+  Auth Method:     ml-dsa-65
+  PQC Fingerprint: SHA256:4ed858325574712dd49acf30b2141431
+  Assigned Roles:  deployer
+  Created At:      2026-12-06T18:33:55Z
+  Metadata:
+    - provisioned_by: qv-cli
+✔ create service identity (exit 0)
+
+$ qv identity list
+ID           NAME       TYPE     STATUS  AUTH METHOD  POLICIES/ROLES
+--------------------------------------------------------------------
+id-use-9577  alice-dev  user     active  ml-dsa-65    developer
+id-ser-8792  ci-runner  service  active  ml-dsa-65    deployer
+--------------------------------------------------------------------
+Showing 2 of 2 identities (offset 0, limit 20)
+✔ list identities (exit 0)
+
+$ qv key generate app-kem -a ml-kem-768
+Generated ML-KEM-768 kem key 'app-kem'.
+  Fingerprint: SHA256:552f180f6cd9d918d78082a29e36d95dee290c2ca0db90ab9c5868e0858f2ee1
+  Export public key with: qv key export-public app-kem
+✔ generate ML-KEM-768 key (exit 0)
+
+$ qv key generate app-signer -a ml-dsa-65
+Generated ML-DSA-65 signature key 'app-signer'.
+  Fingerprint: SHA256:45eee38c85a7df95295ce9802d728a4d
+  Export public key with: qv key export-public app-signer
+✔ generate ML-DSA-65 signing key (exit 0)
+
+$ qv key list
+app-kem                              ml-kem-768             kem        v1  active
+app-signer                           ml-dsa-65              signature  v1  active
+identity.id-ser-8792                 ml-dsa-65              signature  v1  active
+identity.id-use-9577                 ml-dsa-65              signature  v1  active
+root-kek-01                          ml-kem-768             kem        v1  active
+✔ keyring listing (no private material shown) (exit 0)
+
+$ qv key export-public app-signer -a ml-dsa-65 -o $WORK/app-signer.pub.pem
+Public key for 'app-signer' exported to '$WORK/app-signer.pub.pem' (PEM).
+✔ export public signing key (exit 0)
+
+
+━━━ 3. Signing and verification ━━━
+$ qv sign -k app-signer -f $WORK/release.txt -o $WORK/release.txt.sig
+QuantumVault Post-Quantum Signature Generated
+============================================================
+  Key ID:          app-signer
+  Algorithm:       ML-DSA-65
+  Encoding:        base64
+  Context:         (none)
+  Signature Size:  3309 bytes
+  Output File:     $WORK/release.txt.sig
+============================================================
+✔ sign a release file (detached signature) (exit 0)
+
+$ qv verify -k app-signer -f $WORK/release.txt
+Signature Verification Result
+============================================================
+  Status:          VERIFIED (Valid Cryptographic Signature)
+  Key Identifier:  app-signer
+  Algorithm:       ML-DSA-65
+  Context:         (none)
+  Verification At: 2026-12-06T18:33:56Z
+============================================================
+✔ verify with vault key (auto-finds release.txt.sig) (exit 0)
+
+$ qv verify -p $WORK/app-signer.pub.pem -f $WORK/release.txt --signature-file $WORK/release.txt.sig
+Signature Verification Result
+============================================================
+  Status:          VERIFIED (Valid Cryptographic Signature)
+  Key Identifier:  $WORK/app-signer.pub.pem
+  Algorithm:       ML-DSA-65
+  Context:         (none)
+  Verification At: 2026-12-06T18:33:57Z
+============================================================
+✔ verify with exported public key (exit 0)
+
+$ qv verify -k app-signer -f $WORK/release.txt --signature-file $WORK/release.txt.sig
+Error [QV_EXIT_INTEGRITY_FAIL]: Signature verification FAILED.
+Details: Cryptographic integrity failure: signature does not match payload, key, or algorithm.
+Key: app-signer, Algorithm: ML-DSA-65
+✔ tampered file fails verification (exit 6)
+
+
+━━━ 4. Secrets ━━━
+$ qv secret put app/db/password --value demo-only-s3cret
+Secret stored successfully at 'app/db/password' (version 1, 16 bytes, cipher: ML-KEM-768+AES-256-GCM).
+✔ store a secret (exit 0)
+
+$ qv secret list
+app/db/password
+✔ list secrets (exit 0)
+
+$ qv secret get app/db/password
+demo-only-s3cret
+✔ read it back (exit 0)
+
+✔ plaintext secret not stored on disk
+
+
+━━━ 5. File encryption ━━━
+$ qv encrypt $WORK/roadmap.txt
+Encrypted 37 bytes -> $WORK/roadmap.txt.qve (aes-256-gcm+hkdf-sha256)
+✔ encrypt a file (exit 0)
+
+✔ ciphertext has no plaintext and is 0600
+
+$ qv decrypt $WORK/roadmap.txt.qve -o $WORK/roadmap.out.txt
+Decrypted 37 bytes -> $WORK/roadmap.out.txt
+✔ decrypt to a new file (exit 0)
+
+✔ round-trip is byte-identical
+
+
+━━━ 6. Mount an encrypted filesystem ━━━
+$ qv mount enable fs/demo/ --type fuse-vfs --quota 1M
+Successfully mounted 'fuse-vfs' engine at 'fs/demo/'
+  PQC Algorithm:      ml-kem-768
+  Mode:               read-write
+  Default Lease TTL:  1h
+  Max Lease TTL:      24h
+  Description:        User-defined secret engine mount
+  Encryption KEK:     fs-kek-863f8aabd486-68a67f (AES-256-GCM, HKDF from vault master key)
+  Quota:              1048576 bytes
+  Backing data:       new encrypted store
+  Backend:            encrypted-fs ready via 'qv fs'; kernel FUSE unavailable (missing: fusepy)
+✔ mount fuse-vfs volume with 1M quota (exit 0)
+
+$ qv mount list
+MOUNT PATH  ENGINE TYPE  PQC CIPHER   STATUS   MODE  DESCRIPTION
+----------------------------------------------------------------
+secret/kv/  kv-v2        ml-kem-768   mounted  rw    Post-quantum encrypted key-value secrets engine
+sys/        system       ml-kem-1024  mounted  ro    QuantumVault internal system and cryptographic core
+fs/demo/    fuse-vfs     ml-kem-768   mounted  rw    User-defined secret engine mount
+----------------------------------------------------------------
+Showing 3 of 3 mounts (offset 0, limit 20)
+✔ mount table (exit 0)
+
+$ qv fs write fs/demo/ docs/roadmap.txt -i $WORK/roadmap.txt
+Wrote 37 bytes (encrypted) to fs/demo/docs/roadmap.txt
+✔ write encrypted file (exit 0)
+
+$ sh -c echo 'piped note' | python -m quantumvault.cli --vault-dir '$VAULT' fs write fs/demo/ notes/piped.txt -i -
+Wrote 11 bytes (encrypted) to fs/demo/notes/piped.txt
+✔ write from stdin (exit 0)
+
+$ qv fs ls fs/demo/
+        37  2026-12-06T18:33:58Z  /docs/roadmap.txt
+        11  2026-12-06T18:33:59Z  /notes/piped.txt
+2 file(s), 48 of 1048576 bytes used
+✔ list files (exit 0)
+
+$ qv fs read fs/demo/ docs/roadmap.txt
+Quarterly roadmap: CONFIDENTIAL-7731
+✔ read file (exit 0)
+
+✔ no plaintext or file names in backing store
+
+$ qv fs verify fs/demo/
+OK    /docs/roadmap.txt
+OK    /notes/piped.txt
+2 verified, 0 failed, 0 orphan object(s)
+✔ integrity check of every file (exit 0)
+
+$ qv fs backend
+dev_fuse: True
+fusermount: True
+fusepy: False
+fusepy_error: No module named 'fuse'
+available: False
+✔ kernel FUSE prerequisites on this host (exit 0)
+
+
+━━━ 7. Seal, rotate, tamper ━━━
+$ qv seal
+Vault qv-vault-2125cd2836 sealed.
+✔ seal vault (exit 0)
+
+$ qv fs read fs/demo/ docs/roadmap.txt
+Error [QV_EXIT_VAULT_LOCKED]: Vault at '$VAULT' is sealed.
+Hint: Run 'qv unseal' before accessing secrets.
+✔ reads refused while sealed (exit 3)
+
+$ qv decrypt $WORK/roadmap.txt.qve -o $WORK/x
+Error [QV_EXIT_VAULT_LOCKED]: Vault at '$VAULT' is sealed.
+Hint: Run 'qv unseal' before accessing secrets.
+✔ decrypt refused while sealed (exit 3)
+
+$ qv unseal
+Vault qv-vault-2125cd2836 unsealed.
+✔ unseal vault (exit 0)
+
+$ qv key rotate --key-id fs-kek-863f8aabd486-68a67f
+Filesystem KEK 'fs-kek-863f8aabd486-68a67f' rotated v1 -> v2; re-wrapped 2 file key(s).
+✔ rotate the mount's key-encryption key (exit 0)
+
+$ qv fs read fs/demo/ docs/roadmap.txt
+Quarterly roadmap: CONFIDENTIAL-7731
+✔ data still readable after rotation (exit 0)
+
+$ qv fs verify fs/demo/
+OK    /docs/roadmap.txt
+FAIL  /notes/piped.txt: Integrity check failed for encrypted file '/notes/piped.txt': authentication tag mismatch (tampered, corrupted, or wrong key).
+1 verified, 1 failed, 0 orphan object(s)
+✔ flipped ciphertext bit detected (exit 6)
+
+
+━━━ 8. Error handling ━━━
+$ qv frobnicate
+Usage: qv [OPTIONS] COMMAND [ARGS]...
+Try 'qv -h' for help.
+
+Error: No such command 'frobnicate'.
+✔ unknown command (exit 2)
+
+$ qv identity create
+Usage: qv identity create [OPTIONS] NAME
+Try 'qv identity create -h' for help.
+
+Error: Missing argument 'NAME'.
+✔ missing required argument (exit 2)
+
+$ qv identity create alice-dev --type user
+Usage: qv identity create [OPTIONS] NAME
+Try 'qv identity create -h' for help.
+
+Error: Invalid value: Vault identity 'alice-dev' already exists with ID 'id-use-9577'. Use --force to overwrite.
+✔ duplicate identity (exit 2)
+
+$ qv identity get ghost
+Error [QV_EXIT_SECRET_NOT_FOUND]: Vault identity 'ghost' was not found.
+Hint: Run 'qv identity list' to see all registered identities.
+✔ unknown identity (exit 4)
+
+$ qv key generate weak -a rsa-2048
+Error [QV_EXIT_PQC_ALGO_ERROR]: Algorithm 'rsa-2048' cannot be used for key generation.
+Hint: Use one of: hybrid-kyber768-x25519, ml-kem-1024, ml-kem-768, falcon-1024, falcon-512, hybrid-mldsa65-ed25519, ml-dsa-65, ml-dsa-87, sphincs+-sha2-128s, sphincs+-shake-256s.
+✔ unsupported algorithm (exit 7)
+
+$ qv fs write fs/demo/ ../../etc/passwd --value x
+Error [QV_EXIT_INVALID_ARGS]: File path '../../etc/passwd' cannot contain '..' traversal.
+✔ path traversal blocked (exit 2)
+
+$ sh -c head -c 1200000 /dev/urandom | python -m quantumvault.cli --vault-dir '$VAULT' fs write fs/demo/ big.bin -i -
+Error [QV_EXIT_GENERAL_ERROR]: Write of 1200000 bytes to '/big.bin' exceeds mount quota (48 of 1048576 bytes used).
+Hint: Delete files or re-mount with a larger --quota.
+✔ quota enforced (exit 1)
+
+$ qv -f json fs read fs/demo/ missing.txt
+{
+  "error": {
+    "code": "QV_EXIT_SECRET_NOT_FOUND",
+    "exit_code": 4,
+    "message": "File '/missing.txt' does not exist on mount 'fs/demo/'.",
+    "resolution": "List files with: qv fs ls fs/demo/"
+  }
+}
+✔ structured JSON error (exit 4)
+
+
+━━━ 9. Unmount and remount ━━━
+$ qv unmount fs/demo/
+Successfully unmounted engine 'fuse-vfs' at path 'fs/demo/'. Encrypted data retained; re-mount the same path to re-attach.
+✔ unmount (encrypted data kept) (exit 0)
+
+$ qv fs read fs/demo/ docs/roadmap.txt
+Error [QV_EXIT_SECRET_NOT_FOUND]: Mount 'fs/demo/' is not mounted.
+Hint: Mount it with: qv mount enable fs/demo/ --type fuse-vfs
+✔ files unavailable while unmounted (exit 4)
+
+$ qv mount enable fs/demo/ --type fuse-vfs
+Successfully mounted 'fuse-vfs' engine at 'fs/demo/'
+  PQC Algorithm:      ml-kem-768
+  Mode:               read-write
+  Default Lease TTL:  1h
+  Max Lease TTL:      24h
+  Description:        User-defined secret engine mount
+  Encryption KEK:     fs-kek-863f8aabd486-68a67f (AES-256-GCM, HKDF from vault master key)
+  Quota:              1048576 bytes
+  Backing data:       re-attached existing data
+  Backend:            encrypted-fs ready via 'qv fs'; kernel FUSE unavailable (missing: fusepy)
+✔ remount (exit 0)
+
+$ qv fs read fs/demo/ docs/roadmap.txt
+Quarterly roadmap: CONFIDENTIAL-7731
+✔ data intact after remount (exit 0)
+
+$ qv unmount fs/demo/ --purge
+Successfully unmounted engine 'fuse-vfs' at path 'fs/demo/'. Encrypted data and KEK destroyed (2 objects).
+✔ unmount with --purge (crypto-shred) (exit 0)
+
+✔ mount key destroyed and data removed
+
+══════════════════════════════════════════
+DEMO RESULT: 54 passed, 0 failed
