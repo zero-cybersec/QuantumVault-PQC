@@ -1,4 +1,5 @@
 
+
 use chacha20poly1305::{
     aead::{Aead, KeyInit},
     XChaCha20Poly1305, XNonce,
@@ -80,8 +81,7 @@ pub fn load_encrypted_key(
     encryption_key: &[u8],
 ) -> Result<Vec<u8>, SecureStorageError> {
     let data = fs::read(path)
-        .map_err(|_| SecureStorageError::DecryptionFailed)?;
-
+    .map_err(|_| SecureStorageError::StorageFailed)?;
     if data.len() < 24 {
         return Err(SecureStorageError::DecryptionFailed);
     }
@@ -192,7 +192,7 @@ mod tests {
             &key,
         );
 
-        assert_eq!(result, Err(SecureStorageError::DecryptionFailed));
+        assert_eq!(result, Err(SecureStorageError::StorageFailed));
     }
     #[test]
     fn test_encrypted_key_deletion() {
