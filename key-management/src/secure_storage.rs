@@ -1,5 +1,6 @@
 
-
+use zeroize::Zeroize;
+use std::marker::PhantomData;
 use chacha20poly1305::{
     aead::{Aead, KeyInit},
     XChaCha20Poly1305, XNonce,
@@ -8,7 +9,6 @@ use rand::{rngs::OsRng, RngCore};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use zeroize::Zeroize;
 
 #[derive(Debug, PartialEq)]
 pub enum SecureStorageError {
@@ -16,8 +16,49 @@ pub enum SecureStorageError {
     EncryptionFailed,
     DecryptionFailed,
     StorageFailed,
+MemoryLockFailed,
+}
+pub struct MemoryLockGuard<'a> {
+    ptr: *const u8,
+    len: usize,
+    _marker: PhantomData<&'a [u8]>,
 }
 
+pub fn lock_secret_memory(
+    secret: &[u8],
+) -> Result<MemoryLockGuard<'_>, SecureStorageError> {
+    if secret.is_empty() {
+        return Err(SecureStorageError::MemoryLockFailed);
+    }
+
+    let result = unsafe {
+        libc::mlock(
+            secret.as_ptr() as *const libc::c_void,
+            secret.len(),
+        )
+    };
+
+    if result != 0 {
+        return Err(SecureStorageError::MemoryLockFailed);
+    }
+
+    Ok(MemoryLockGuard {
+        ptr: secret.as_ptr(),
+        len: secret.len(),
+        _marker: PhantomData,
+    })
+}
+
+impl Drop for MemoryLockGuard<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            libc::munlock(
+                self.ptr as *const libc::c_void,
+                self.len,
+            );
+        }
+    }
+}
 pub fn encrypt_secret_key(
     secret: &[u8],
     encryption_key: &[u8],
