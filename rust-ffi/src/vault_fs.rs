@@ -1,6 +1,6 @@
 use fuser::{
     FileAttr, FileType, Filesystem, ReplyAttr, ReplyCreate, ReplyData,
-    ReplyDirectory, ReplyEntry, ReplyOpen, ReplyWrite, Request,
+    ReplyDirectory, ReplyEntry, ReplyOpen, ReplyWrite, Request, TimeOrNow
 };
 use libc::{EEXIST, EIO, ENOENT};
 use std::{
@@ -342,8 +342,101 @@ impl Filesystem for VaultFS {
     ) {
         reply.opened(0, 0);
     }
-    
-    
+
+    fn setattr(
+        &mut self,
+        _req: &Request<'_>,
+        ino: u64,
+        _mode: Option<u32>,
+        _uid: Option<u32>,
+        _gid: Option<u32>,
+        size: Option<u64>,
+        _atime: Option<TimeOrNow>,
+        _mtime: Option<TimeOrNow>,
+        _ctime: Option<SystemTime>,
+        _fh: Option<u64>,
+        _crtime: Option<SystemTime>,
+        _chgtime: Option<SystemTime>,
+        _bkuptime: Option<SystemTime>,
+        _flags: Option<u32>,
+        reply: ReplyAttr,
+    ) {
+        if ino == 1 {
+            let attr = Self::attr(1, 0, FileType::Directory);
+            reply.attr(&TTL, &attr);
+            return;
+        }
+
+        let entries = match fs::read_dir(DATA_DIR) {
+            Ok(entries) => entries,
+            Err(_) => {
+                reply.error(EIO);
+                return;
+            }
+        };
+
+        for entry in entries.flatten() {
+            let filename = entry.file_name();
+            let encoded = filename.to_string_lossy();
+
+            if let Some(name) = decode_name(&encoded) {
+                if inode(&name) == ino {
+                    let Some(new_size) = size else {
+                        reply.error(EIO);
+                        return;
+                    };
+
+                    match load_decrypted(&name) {
+                        Ok(mut data) => {
+                            data.resize(new_size as usize, 0);
+
+                            if save_encrypted(&name, &data).is_err() {
+                                reply.error(EIO);
+                                return;
+                            }
+
+                            let attr = Self::attr(
+                                ino,
+                                data.len() as u64,
+                                FileType::RegularFile,
+                            );
+                            reply.attr(&TTL, &attr);
+                            return;
+                        }
+                        Err(_) => {
+                            reply.error(EIO);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        reply.error(ENOENT);
+    }
+
+    fn unlink(
+        &mut self,
+        _req: &Request<'_>,
+        parent: u64,
+        name: &OsStr,
+        reply: fuser::ReplyEmpty,
+    ) {
+        if parent != 1 {
+            reply.error(ENOENT);
+            return;
+        }
+
+        let path = backing_path(name);
+
+        match fs::remove_file(path) {
+            Ok(()) => reply.ok(),
+            Err(error) => {
+                reply.error(error.raw_os_error().unwrap_or(EIO));
+            }
+        }
+    }
+
     fn mknod(
         &mut self,
         _req: &Request<'_>,
