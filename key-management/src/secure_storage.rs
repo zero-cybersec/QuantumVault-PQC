@@ -16,8 +16,9 @@ pub enum SecureStorageError {
     EncryptionFailed,
     DecryptionFailed,
     StorageFailed,
-MemoryLockFailed,
+    MemoryLockFailed,
 }
+
 pub struct MemoryLockGuard<'a> {
     ptr: *const u8,
     len: usize,
@@ -59,6 +60,7 @@ impl Drop for MemoryLockGuard<'_> {
         }
     }
 }
+
 pub fn encrypt_secret_key(
     secret: &[u8],
     encryption_key: &[u8],
@@ -106,13 +108,13 @@ pub fn save_encrypted_key(
         .truncate(true)
         .mode(0o600)
         .open(path)
-        .map_err(|_| SecureStorageError::EncryptionFailed)?;
+        .map_err(|_| SecureStorageError::StorageFailed)?;
 
     file.set_permissions(fs::Permissions::from_mode(0o600))
-        .map_err(|_| SecureStorageError::EncryptionFailed)?;
+        .map_err(|_| SecureStorageError::StorageFailed)?;
 
     file.write_all(&data)
-        .map_err(|_| SecureStorageError::EncryptionFailed)?;
+        .map_err(|_| SecureStorageError::StorageFailed)?;
 
     Ok(())
 }
@@ -122,7 +124,8 @@ pub fn load_encrypted_key(
     encryption_key: &[u8],
 ) -> Result<Vec<u8>, SecureStorageError> {
     let data = fs::read(path)
-    .map_err(|_| SecureStorageError::StorageFailed)?;
+        .map_err(|_| SecureStorageError::StorageFailed)?;
+
     if data.len() < 24 {
         return Err(SecureStorageError::DecryptionFailed);
     }
@@ -147,15 +150,29 @@ pub fn save_key_with_random_nonce(
     save_encrypted_key(path, secret, encryption_key, &nonce)
 }
 
-#[cfg(test)]
 pub fn delete_encrypted_key(
     path: &str,
 ) -> Result<(), SecureStorageError> {
     fs::remove_file(path)
         .map_err(|_| SecureStorageError::StorageFailed)
 }
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn unique_path(label: &str) -> std::path::PathBuf {
+        let id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        std::env::temp_dir().join(format!(
+            "qv-{label}-{}-{id}.bin",
+            std::process::id()
+        ))
+    }
 
     #[test]
     fn test_encryption_and_decryption() {
@@ -207,19 +224,13 @@ mod tests {
     fn test_file_storage_and_retrieval() {
         let key = [7u8; 32];
         let secret = b"sample-secret-key";
-        let path = std::env::temp_dir()
-            .join(format!("quantumvault_test_{}.bin", std::process::id()));
-
+        let path = unique_path("storage");
         let path_string = path.to_string_lossy().to_string();
 
         save_key_with_random_nonce(&path_string, secret, &key).unwrap();
 
         let retrieved = load_encrypted_key(&path_string, &key).unwrap();
-
         assert_eq!(retrieved.as_slice(), secret);
-
-        let metadata = fs::metadata(&path).unwrap();
-        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
 
         fs::remove_file(path).unwrap();
     }
@@ -227,31 +238,87 @@ mod tests {
     #[test]
     fn test_missing_file_rejected() {
         let key = [7u8; 32];
+        let path = unique_path("missing");
 
-        let result = load_encrypted_key(
-            "/tmp/quantumvault_missing_test_file.bin",
-            &key,
+        assert_eq!(
+            load_encrypted_key(path.to_str().unwrap(), &key),
+            Err(SecureStorageError::StorageFailed)
         );
-
-        assert_eq!(result, Err(SecureStorageError::StorageFailed));
     }
+
     #[test]
     fn test_encrypted_key_deletion() {
         let key = [7u8; 32];
         let secret = b"sample-secret-key";
-
-        let path = std::env::temp_dir()
-            .join(format!("quantumvault_delete_test_{}.bin", std::process::id()));
-
+        let path = unique_path("delete");
         let path_string = path.to_string_lossy().to_string();
 
         save_key_with_random_nonce(&path_string, secret, &key).unwrap();
-
         assert!(path.exists());
 
         delete_encrypted_key(&path_string).unwrap();
-
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn test_encrypted_key_storage_round_trip() {
+        let path = unique_path("roundtrip");
+        let secret = [0xA5u8; 32];
+        let key = [0x42u8; 32];
+
+        save_key_with_random_nonce(
+            path.to_str().unwrap(),
+            &secret,
+            &key,
+        ).unwrap();
+
+        let recovered =
+            load_encrypted_key(path.to_str().unwrap(), &key).unwrap();
+
+        assert_eq!(recovered, secret);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn test_wrong_encryption_key_fails() {
+        let path = unique_path("wrong-key");
+        let secret = [0xA5u8; 32];
+        let correct_key = [0x42u8; 32];
+        let wrong_key = [0x24u8; 32];
+
+        save_key_with_random_nonce(
+            path.to_str().unwrap(),
+            &secret,
+            &correct_key,
+        ).unwrap();
+
+        assert!(load_encrypted_key(
+            path.to_str().unwrap(),
+            &wrong_key,
+        ).is_err());
+
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn test_encrypted_key_file_permissions() {
+        let path = unique_path("permissions");
+        let secret = [0xA5u8; 32];
+        let key = [0x42u8; 32];
+
+        save_key_with_random_nonce(
+            path.to_str().unwrap(),
+            &secret,
+            &key,
+        ).unwrap();
+
+        let mode = fs::metadata(&path)
+            .unwrap()
+            .permissions()
+            .mode() & 0o777;
+
+        assert_eq!(mode, 0o600);
+        fs::remove_file(path).unwrap();
     }
 }
 
