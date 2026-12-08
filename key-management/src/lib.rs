@@ -1,3 +1,4 @@
+pub mod master_key;
 pub mod storage;
 pub mod secure_storage;
 // QuantumVault-PQC Key Management Module
