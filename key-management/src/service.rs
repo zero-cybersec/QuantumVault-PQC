@@ -1,3 +1,10 @@
+use crate::secure_storage::{
+    save_key_with_random_nonce,
+    load_encrypted_key,
+    delete_encrypted_key,
+};
+use crate::master_key::initialize_master_key;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
 
@@ -18,12 +25,21 @@ pub struct KeyGenerationResponse {
 
 pub struct KeyGenerationService {
     storage: KeyStorage,
+    master_key: [u8; 32],
 }
 
 impl KeyGenerationService {
-    pub fn new(storage: KeyStorage) -> Self {
-        Self { storage }
-    }
+    pub fn new(storage: KeyStorage) -> Result<Self, String> {
+    let master_key_path = "master.key";
+    let master_key = initialize_master_key(
+        std::path::Path::new(master_key_path)
+    )?;
+
+    Ok(Self {
+        storage,
+        master_key,
+    })
+}
 
     pub fn generate(
         &self,
@@ -89,7 +105,7 @@ mod tests {
 
     #[test]
     fn test_service_generates_mlkem768_keypair() {
-        let service = KeyGenerationService::new(test_storage());
+        let service = KeyGenerationService::new(test_storage()).unwrap();
 
         let response = service
             .generate(KeyGenerationRequest {
@@ -105,7 +121,7 @@ mod tests {
 
     #[test]
     fn test_service_rejects_unsupported_algorithm() {
-        let service = KeyGenerationService::new(test_storage());
+        let service = KeyGenerationService::new(test_storage()).unwrap();
 
         let result = service.generate(KeyGenerationRequest {
             algorithm: "UNKNOWN".to_string(),

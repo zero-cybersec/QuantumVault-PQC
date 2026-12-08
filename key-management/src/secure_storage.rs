@@ -320,5 +320,13 @@ mod tests {
         assert_eq!(mode, 0o600);
         fs::remove_file(path).unwrap();
     }
+#[test]
+fn test_secret_key_zeroization() {
+    let mut secret = vec![0xAB; 32];
+
+    clear_secret_key(&mut secret);
+
+    assert!(secret.iter().all(|byte| *byte == 0));
+}
 }
 
